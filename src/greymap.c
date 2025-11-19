@@ -19,6 +19,9 @@
 #include <inttypes.h>
 #endif
 
+#include <gio/gunixinputstream.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
+
 #include "greymap.h"
 #include "bitops.h"
 
@@ -281,7 +284,7 @@ static int readbit(FILE *f) {
 
 /* ---------------------------------------------------------------------- */
 
-/* read a PNM stream: P1-P6 format (see pnm(5)), or a BMP stream, and
+/* read any gdk-pixbuf image from f, and
    convert the output to a greymap. Return greymap in *gmp. Return 0
    on success, -1 on error with errno set, -2 on bad file format (with
    error message in gm_read_error), and 1 on premature end of file, -3
@@ -292,26 +295,79 @@ static int readbit(FILE *f) {
 const char *gm_read_error = NULL;
 
 int gm_read(FILE *f, greymap_t **gmp) {
-  int magic[2];
 
-  /* read magic number. We ignore whitespace and comments before the
-     magic, for the benefit of concatenated files in P1-P3 format.
-     Multiple P1-P3 images in a single file are not formally allowed
-     by the PNM standard, but there is no harm in being lenient. */
+  greymap_t *gm;
+  GInputStream *stream;
+  GdkPixbuf *pixbuf;
+  GError *error = NULL;
+  int w, h, x, y, rowstride, n_channels, bits_per_sample;
+  guchar *pixels;
 
-  magic[0] = fgetc_ws(f);
-  if (magic[0] == EOF) {
-    /* files which contain only comments and whitespace count as "empty" */
-    return -3;
-  } 
-  magic[1] = fgetc(f);
-  if (magic[0] == 'P' && magic[1] >= '1' && magic[1] <= '6') {
-    return gm_readbody_pnm(f, gmp, magic[1]);
+  stream = g_unix_input_stream_new(
+                  fileno(f),
+                  TRUE /* try to close it ourselves */);
+
+  pixbuf = gdk_pixbuf_new_from_stream(stream,
+                  NULL,
+                  &error);
+
+  if (error!=NULL) {
+
+          int result;
+
+          if (error->domain==G_IO_ERROR) {
+                  return -3;
+          } else if (error->domain==GDK_PIXBUF_ERROR) {
+                  fprintf(stderr, "Error %d loading image: %s\n",
+                                  error->code, error->message);
+                  g_clear_error(&error);
+                  return -4;
+          } else {
+                  fprintf(stderr, "Error loading image: %s\n", error->message);
+                  return -4;
+          }
+
+          g_clear_error(&error);
+          return result;
   }
-  if (magic[0] == 'B' && magic[1] == 'M') {
-    return gm_readbody_bmp(f, gmp);
+
+  bits_per_sample = gdk_pixbuf_get_bits_per_sample(pixbuf);
+  if (bits_per_sample!=8) {
+          gm_read_error = "unexpected number of bits per sample";
+          return -2;
   }
-  return -4;
+
+  gdk_pixbuf_saturate_and_pixelate(
+                  pixbuf, pixbuf,
+                  0.0, /* greyscale */
+                  FALSE); /* don't pixelate */
+
+  w = gdk_pixbuf_get_width(pixbuf);
+  h = gdk_pixbuf_get_height(pixbuf);
+  rowstride = gdk_pixbuf_get_rowstride(pixbuf);
+  n_channels = gdk_pixbuf_get_n_channels(pixbuf);
+
+  pixels = gdk_pixbuf_get_pixels (pixbuf);
+
+  gm = gm_new(w,h);
+  for (y=0; y<h; y++) {
+      for (x=0; x<w; x++) {
+              guchar *p = pixels + y*rowstride + x*n_channels;
+              GM_UPUT(gm, x, h-y, *p);
+      }
+  }
+
+  g_input_stream_close(stream, NULL, &error);
+  if (error!=NULL) {
+          fprintf(stderr, "Error loading image: %s\n", error->message);
+          g_clear_error(&error);
+          return -4; /* giving up */
+  }
+
+  g_object_unref(pixbuf);
+
+  *gmp = gm;
+  return 0;
 }
 
 /* ---------------------------------------------------------------------- */
