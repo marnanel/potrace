@@ -12,7 +12,10 @@ AM_INIT_AUTOMAKE
 AC_CONFIG_HEADER(config.h)
 AC_CONFIG_MACRO_DIR([m4])
 
+
 DATE="September 2019"
+
+PKG_PROG_PKG_CONFIG
 
 dnl ----------------------------------------------------------------------
 dnl The names of the installed executables are defined here, but
@@ -163,6 +166,20 @@ file in a non-standard directory, or with --disable-zlib to disable
 support for PostScript level 3 compression.])
     ])
   ])
+fi
+
+dnl ----------------------------------------------------------------------
+dnl pkg-config checks for both header and libraries
+
+if test "$enable_gdk_pixbuf" != no; then
+  PKG_CHECK_MODULES([GDK_PIXBUF], [gdk-pixbuf-2.0 gio-unix-2.0],
+      true,
+      [AC_MSG_ERROR([Use --disable-gdk-pixbuf to disable
+support for graphics formats other than pnm (pbm, pgm, ppm) and bmp.])
+      ])
+
+  CPPFLAGS="$CPPFLAGS $GDK_PIXBUF_CFLAGS"
+  LDFLAGS="$LDFLAGS $GDK_PIXBUF_LIBS"
 fi
 
 dnl ----------------------------------------------------------------------
