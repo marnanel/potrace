@@ -296,7 +296,7 @@ const char *gm_read_error = NULL;
 
 int gm_read(FILE *f, greymap_t **gmp) {
 
-  greymap_t *gm;
+  greymap_t *gm = NULL;
   GInputStream *stream;
   GdkPixbuf *pixbuf;
   GError *error = NULL;
@@ -350,10 +350,14 @@ int gm_read(FILE *f, greymap_t **gmp) {
   pixels = gdk_pixbuf_get_pixels (pixbuf);
 
   gm = gm_new(w,h);
+  if (!gm) {
+      goto std_error;
+  }
+
   for (y=0; y<h; y++) {
       for (x=0; x<w; x++) {
               guchar *p = pixels + y*rowstride + x*n_channels;
-              GM_UPUT(gm, x, h-y, *p);
+              GM_UPUT(gm, x, (h-y)-1, *p);
       }
   }
 
@@ -368,6 +372,10 @@ int gm_read(FILE *f, greymap_t **gmp) {
 
   *gmp = gm;
   return 0;
+
+std_error:
+  gm_free(gm);
+  return -1;
 }
 
 /* ---------------------------------------------------------------------- */
