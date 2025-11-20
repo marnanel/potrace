@@ -304,43 +304,43 @@ int gm_read(FILE *f, greymap_t **gmp) {
   guchar *pixels;
 
   stream = g_unix_input_stream_new(
-                  fileno(f),
-                  TRUE /* try to close it ourselves */);
+      fileno(f),
+      TRUE /* try to close it ourselves */);
 
   pixbuf = gdk_pixbuf_new_from_stream(stream,
-                  NULL,
-                  &error);
+      NULL,
+      &error);
 
   if (error!=NULL) {
 
-          int result;
+    int result;
 
-          if (error->domain==G_IO_ERROR) {
-                  return -3;
-          } else if (error->domain==GDK_PIXBUF_ERROR) {
-                  fprintf(stderr, "Error %d loading image: %s\n",
-                                  error->code, error->message);
-                  g_clear_error(&error);
-                  return -4;
-          } else {
-                  fprintf(stderr, "Error loading image: %s\n", error->message);
-                  return -4;
-          }
+    if (error->domain==G_IO_ERROR) {
+      return -3;
+    } else if (error->domain==GDK_PIXBUF_ERROR) {
+      fprintf(stderr, "Error %d loading image: %s\n",
+          error->code, error->message);
+      g_clear_error(&error);
+      return -4;
+    } else {
+      fprintf(stderr, "Error loading image: %s\n", error->message);
+      return -4;
+    }
 
-          g_clear_error(&error);
-          return result;
+    g_clear_error(&error);
+    return result;
   }
 
   bits_per_sample = gdk_pixbuf_get_bits_per_sample(pixbuf);
   if (bits_per_sample!=8) {
-          gm_read_error = "unexpected number of bits per sample";
-          return -2;
+    gm_read_error = "unexpected number of bits per sample";
+    return -2;
   }
 
   gdk_pixbuf_saturate_and_pixelate(
-                  pixbuf, pixbuf,
-                  0.0, /* greyscale */
-                  FALSE); /* don't pixelate */
+      pixbuf, pixbuf,
+      0.0, /* greyscale */
+      FALSE); /* don't pixelate */
 
   w = gdk_pixbuf_get_width(pixbuf);
   h = gdk_pixbuf_get_height(pixbuf);
@@ -351,21 +351,21 @@ int gm_read(FILE *f, greymap_t **gmp) {
 
   gm = gm_new(w,h);
   if (!gm) {
-      goto std_error;
+    goto std_error;
   }
 
   for (y=0; y<h; y++) {
-      for (x=0; x<w; x++) {
-              guchar *p = pixels + y*rowstride + x*n_channels;
-              GM_UPUT(gm, x, (h-y)-1, *p);
-      }
+    for (x=0; x<w; x++) {
+      guchar *p = pixels + y*rowstride + x*n_channels;
+      GM_UPUT(gm, x, (h-y)-1, *p);
+    }
   }
 
   g_input_stream_close(stream, NULL, &error);
   if (error!=NULL) {
-          fprintf(stderr, "Error loading image: %s\n", error->message);
-          g_clear_error(&error);
-          return -4; /* giving up */
+    fprintf(stderr, "Error loading image: %s\n", error->message);
+    g_clear_error(&error);
+    return -4; /* giving up */
   }
 
   g_object_unref(pixbuf);

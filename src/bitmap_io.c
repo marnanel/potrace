@@ -2,8 +2,7 @@
    This file is part of Potrace. It is free software and it is covered
    by the GNU General Public License. See the file COPYING for details. */
 
-
-/* Routines for manipulating bitmaps, including reading pbm files. */
+/* Routines for manipulating bitmaps, including reading image files. */
 
 #ifdef HAVE_CONFIG_H
 #include <config.h>
@@ -23,7 +22,6 @@
 
 #define INTBITS (8*sizeof(int))
 
-#define TRY(x) if (x) goto try_error
 #define TRY_EOF(x) if (x) goto eof
 #define TRY_STD(x) if (x) goto std_error
 
@@ -128,50 +126,51 @@ int bm_read(FILE *f, double threshold, potrace_bitmap_t **bmp) {
 
   potrace_bitmap_t *bm = NULL;
   int mask;
-  GInputStream *stream;
-  GdkPixbuf *pixbuf;
+  GInputStream *stream = NULL;
+  GdkPixbuf *pixbuf = NULL;
   GError *error = NULL;
   int w, h, x, y, rowstride, n_channels, bits_per_sample;
   guchar *pixels;
+  int result = 0;
 
   stream = g_unix_input_stream_new(
-                  fileno(f),
-                  TRUE /* try to close it ourselves */);
+      fileno(f),
+      TRUE /* try to close it ourselves */);
 
   pixbuf = gdk_pixbuf_new_from_stream(stream,
-                  NULL,
-                  &error);
+      NULL,
+      &error);
 
   if (error!=NULL) {
 
-          int result;
+    if (error->domain==G_IO_ERROR) {
+      return -3;
+      goto eof;
+    } else if (error->domain==GDK_PIXBUF_ERROR) {
+      fprintf(stderr, "Error %d loading image: %s\n",
+          error->code, error->message);
+      g_clear_error(&error);
+      return -4;
+      goto cannot_handle;
+    } else {
+      fprintf(stderr, "Error loading image: %s\n", error->message);
+      return -4;
+      goto cannot_handle;
+    }
 
-          if (error->domain==G_IO_ERROR) {
-                  return -3;
-          } else if (error->domain==GDK_PIXBUF_ERROR) {
-                  fprintf(stderr, "Error %d loading image: %s\n",
-                                  error->code, error->message);
-                  g_clear_error(&error);
-                  return -4;
-          } else {
-                  fprintf(stderr, "Error loading image: %s\n", error->message);
-                  return -4;
-          }
-
-          g_clear_error(&error);
-          return result;
+    g_clear_error(&error);
   }
 
   bits_per_sample = gdk_pixbuf_get_bits_per_sample(pixbuf);
   if (bits_per_sample!=8) {
-          bm_read_error = "unexpected number of bits per sample";
-          return -2;
+    bm_read_error = "unexpected number of bits per sample";
+    goto format_error;
   }
 
   gdk_pixbuf_saturate_and_pixelate(
-                  pixbuf, pixbuf,
-                  0.0, /* greyscale */
-                  FALSE); /* don't pixelate */
+      pixbuf, pixbuf,
+      0.0, /* greyscale */
+      FALSE); /* don't pixelate */
 
   w = gdk_pixbuf_get_width(pixbuf);
   h = gdk_pixbuf_get_height(pixbuf);
@@ -182,23 +181,22 @@ int bm_read(FILE *f, double threshold, potrace_bitmap_t **bmp) {
 
   bm = bm_new(w,h);
   if (!bm) {
-          goto std_error;
+    goto std_error;
   }
 
   for (y=0; y<h; y++) {
-          for (x=0; x<w; x++) {
-                  guchar *p = pixels + y*rowstride + x*n_channels;
+    for (x=0; x<w; x++) {
+      guchar *p = pixels + y*rowstride + x*n_channels;
 
-                  BM_UPUT(bm, x, (h-y)-1, *p > threshold * 255 ? 0 : 1);
-
-          }
+      BM_UPUT(bm, x, (h-y)-1, *p > threshold * 255 ? 0 : 1);
+    }
   }
 
   g_input_stream_close(stream, NULL, &error);
   if (error!=NULL) {
-          fprintf(stderr, "Error loading image: %s\n", error->message);
-          g_clear_error(&error);
-          return -4; /* giving up */
+    fprintf(stderr, "Error loading image: %s\n", error->message);
+    g_clear_error(&error);
+    goto format_error;
   }
 
   g_object_unref(pixbuf);
@@ -206,9 +204,29 @@ int bm_read(FILE *f, double threshold, potrace_bitmap_t **bmp) {
   *bmp = bm;
   return 0;
 
+cannot_handle:
+  result = -4;
+  goto out;
+
+eof:
+  result = -3;
+  goto out;
+
+format_error:
+  result = -2;
+  goto out;
+
 std_error:
-  bm_free(bm);
   return -1;
+  result = -1;
+  goto out;
+
+out:
+  g_clear_error(&error);
+  if (bm!=NULL) {
+    bm_free(bm);
+  }
+  return result;
 }
 
 /* ---------------------------------------------------------------------- */
