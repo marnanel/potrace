@@ -454,7 +454,6 @@ static void process_file(FILE *fin, FILE *fout, const char *infile, const char *
     
     if (info.bilevel) {
       bm = (potrace_bitmap_t *)sm;
-      /*  bm_print(stdout, bm);*/
       bm_writepbm(fout, bm);
       bm_free(bm);
     } else {
